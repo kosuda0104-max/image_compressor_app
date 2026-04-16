@@ -4,7 +4,7 @@ import 'package:google_mobile_ads/google_mobile_ads.dart';
 
 const String _androidBannerTestId = 'ca-app-pub-3940256099942544/9214589741';
 const String _iosBannerTestId = 'ca-app-pub-3940256099942544/2435281174';
-const String _androidInterstitialTestId = 'ca-app-pub-3940256099942544/1033173712';
+const String _androidInterstitialTestId = 'ca-app-pub-9678380581323736/7708209057';
 const String _iosInterstitialTestId = 'ca-app-pub-3940256099942544/4411468910';
 
 String get bannerTestAdUnitId {
@@ -200,3 +200,5 @@ class SaveInterstitialAdController {
     _ad = null;
   }
 }
+
+
