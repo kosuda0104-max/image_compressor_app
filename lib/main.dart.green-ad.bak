@@ -1,0 +1,554 @@
+﻿import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_image_compress/flutter_image_compress.dart';
+import 'package:image_picker/image_picker.dart';
+
+void main() {
+  runApp(const MyApp());
+}
+
+enum CompressMode {
+  highQuality,
+  standard,
+  smallSize,
+}
+
+class MyApp extends StatelessWidget {
+  const MyApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: '画像圧縮',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        useMaterial3: true,
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: const Color(0xFF4F46E5),
+          brightness: Brightness.light,
+        ),
+        scaffoldBackgroundColor: const Color(0xFFF5F7FB),
+      ),
+      home: const ImageCompressPage(),
+    );
+  }
+}
+
+class ImageCompressPage extends StatefulWidget {
+  const ImageCompressPage({super.key});
+
+  @override
+  State<ImageCompressPage> createState() => _ImageCompressPageState();
+}
+
+class _ImageCompressPageState extends State<ImageCompressPage> {
+  final ImagePicker _picker = ImagePicker();
+
+  File? _originalFile;
+  Uint8List? _compressedBytes;
+  CompressMode _mode = CompressMode.standard;
+  bool _isBusy = false;
+  String? _message;
+
+  int get _quality {
+    switch (_mode) {
+      case CompressMode.highQuality:
+        return 90;
+      case CompressMode.standard:
+        return 70;
+      case CompressMode.smallSize:
+        return 50;
+    }
+  }
+
+  String _modeTitle(CompressMode mode) {
+    switch (mode) {
+      case CompressMode.highQuality:
+        return '高画質';
+      case CompressMode.standard:
+        return '標準';
+      case CompressMode.smallSize:
+        return '容量優先';
+    }
+  }
+
+  String _modeSubtitle(CompressMode mode) {
+    switch (mode) {
+      case CompressMode.highQuality:
+        return 'きれいに保存';
+      case CompressMode.standard:
+        return 'おすすめ';
+      case CompressMode.smallSize:
+        return 'できるだけ小さく';
+    }
+  }
+
+  Future<void> _pickImage() async {
+    try {
+      setState(() {
+        _message = null;
+      });
+
+      final XFile? picked = await _picker.pickImage(source: ImageSource.gallery);
+      if (picked == null) return;
+
+      setState(() {
+        _originalFile = File(picked.path);
+        _compressedBytes = null;
+        _message = '画像を選択しました';
+      });
+    } catch (e) {
+      setState(() {
+        _message = '画像の選択に失敗しました: $e';
+      });
+    }
+  }
+
+  Future<void> _compressImage() async {
+    if (_originalFile == null) {
+      setState(() {
+        _message = '先に画像を選んでください';
+      });
+      return;
+    }
+
+    try {
+      setState(() {
+        _isBusy = true;
+        _message = null;
+      });
+
+      final Uint8List? result = await FlutterImageCompress.compressWithFile(
+        _originalFile!.path,
+        quality: _quality,
+        format: CompressFormat.jpeg,
+      );
+
+      if (result == null || result.isEmpty) {
+        throw Exception('圧縮結果が空でした');
+      }
+
+      setState(() {
+        _compressedBytes = result;
+        _message = '圧縮が完了しました';
+      });
+    } catch (e) {
+      setState(() {
+        _message = '圧縮に失敗しました: $e';
+      });
+    } finally {
+      setState(() {
+        _isBusy = false;
+      });
+    }
+  }
+
+  Future<void> _copyResultText() async {
+    if (_originalFile == null || _compressedBytes == null) return;
+
+    final int before = _originalFile!.lengthSync();
+    final int after = _compressedBytes!.length;
+    final double reduction = _reductionRate ?? 0;
+
+    final text =
+        '圧縮結果: ${_formatBytes(before)} → ${_formatBytes(after)}（${reduction.toStringAsFixed(0)}%削減）';
+
+    await Clipboard.setData(ClipboardData(text: text));
+
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('結果をコピーしました')),
+    );
+  }
+
+  String _formatBytes(int bytes) {
+    const int kb = 1024;
+    const int mb = 1024 * 1024;
+
+    if (bytes >= mb) {
+      return '${(bytes / mb).toStringAsFixed(2)} MB';
+    }
+    if (bytes >= kb) {
+      return '${(bytes / kb).toStringAsFixed(0)} KB';
+    }
+    return '$bytes B';
+  }
+
+  double? get _reductionRate {
+    if (_originalFile == null || _compressedBytes == null) {
+      return null;
+    }
+    final int before = _originalFile!.lengthSync();
+    final int after = _compressedBytes!.length;
+    if (before <= 0) return null;
+    return ((before - after) / before) * 100;
+  }
+
+  Widget _buildSectionCard({
+    required Widget child,
+    EdgeInsets padding = const EdgeInsets.all(16),
+  }) {
+    return Container(
+      padding: padding,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x12000000),
+            blurRadius: 20,
+            offset: Offset(0, 8),
+          ),
+        ],
+      ),
+      child: child,
+    );
+  }
+
+  Widget _buildModeCard(CompressMode mode) {
+    final bool selected = _mode == mode;
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+
+    return InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: _isBusy
+          ? null
+          : () {
+              setState(() {
+                _mode = mode;
+              });
+            },
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: selected ? scheme.primaryContainer : const Color(0xFFF8FAFD),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: selected ? scheme.primary : const Color(0xFFE5E7EB),
+            width: selected ? 1.5 : 1,
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              selected ? Icons.radio_button_checked : Icons.radio_button_off,
+              color: selected ? scheme.primary : Colors.grey,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _modeTitle(mode),
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    _modeSubtitle(mode),
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: Color(0xFF667085),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStatItem(String label, String value) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF8FAFD),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Column(
+          children: [
+            Text(
+              label,
+              style: const TextStyle(
+                fontSize: 12,
+                color: Color(0xFF667085),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              value,
+              style: const TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+              ),
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPreviewCard(String title, Widget child) {
+    return _buildSectionCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: const TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: 12),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(16),
+            child: child,
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final int? beforeBytes =
+        _originalFile != null && _originalFile!.existsSync()
+            ? _originalFile!.lengthSync()
+            : null;
+    final int? afterBytes = _compressedBytes?.length;
+    final double? reduction = _reductionRate;
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text(
+          '画像圧縮',
+          style: TextStyle(fontWeight: FontWeight.w800),
+        ),
+        centerTitle: false,
+        backgroundColor: Colors.transparent,
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+        children: [
+          Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: [
+                  scheme.primary,
+                  scheme.primary.withValues(alpha: 0.78),
+                ],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              borderRadius: BorderRadius.circular(24),
+            ),
+            child: const Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'かんたん画像圧縮',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 24,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                SizedBox(height: 8),
+                Text(
+                  '画像を選んで、仕上がりを選ぶだけ。',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 14,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          _buildSectionCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  '1. 画像を選ぶ',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'ギャラリーから画像を選択します。',
+                  style: TextStyle(
+                    color: Color(0xFF667085),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: _isBusy ? null : _pickImage,
+                    icon: const Icon(Icons.photo_library_outlined),
+                    label: const Text('画像を選ぶ'),
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          _buildSectionCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  '2. 圧縮方法を選ぶ',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                _buildModeCard(CompressMode.standard),
+                const SizedBox(height: 10),
+                _buildModeCard(CompressMode.highQuality),
+                const SizedBox(height: 10),
+                _buildModeCard(CompressMode.smallSize),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          _buildSectionCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  '3. 圧縮する',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: (_isBusy || _originalFile == null)
+                        ? null
+                        : _compressImage,
+                    icon: _isBusy
+                        ? const SizedBox(
+                            height: 18,
+                            width: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Icon(Icons.auto_fix_high_outlined),
+                    label: Text(_isBusy ? '圧縮中...' : '圧縮する'),
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                  ),
+                ),
+                if (_message != null) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    _message!,
+                    style: const TextStyle(
+                      color: Color(0xFF475467),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          if (beforeBytes != null || afterBytes != null) ...[
+            const SizedBox(height: 16),
+            _buildSectionCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    '圧縮結果',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      if (beforeBytes != null)
+                        _buildStatItem('元サイズ', _formatBytes(beforeBytes)),
+                      if (beforeBytes != null && afterBytes != null)
+                        const SizedBox(width: 10),
+                      if (afterBytes != null)
+                        _buildStatItem('圧縮後', _formatBytes(afterBytes)),
+                    ],
+                  ),
+                  if (reduction != null) ...[
+                    const SizedBox(height: 10),
+                    _buildStatItem('削減率', '${reduction.toStringAsFixed(0)}%'),
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed: _copyResultText,
+                        icon: const Icon(Icons.copy_outlined),
+                        label: const Text('結果をコピー'),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+          if (_originalFile != null) ...[
+            const SizedBox(height: 16),
+            _buildPreviewCard(
+              '元画像',
+              Image.file(_originalFile!),
+            ),
+          ],
+          if (_compressedBytes != null) ...[
+            const SizedBox(height: 16),
+            _buildPreviewCard(
+              '圧縮後',
+              Image.memory(_compressedBytes!),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}

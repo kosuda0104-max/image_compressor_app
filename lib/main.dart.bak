@@ -1,0 +1,182 @@
+﻿import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+
+void main() {
+  runApp(const ImageCompressorApp());
+}
+
+class ImageCompressorApp extends StatelessWidget {
+  const ImageCompressorApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: '画像圧縮',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        colorScheme: ColorScheme.fromSeed(seedColor: Colors.blue),
+        useMaterial3: true,
+      ),
+      home: const CompressionPage(),
+    );
+  }
+}
+
+class CompressionPage extends StatefulWidget {
+  const CompressionPage({super.key});
+
+  @override
+  State<CompressionPage> createState() => _CompressionPageState();
+}
+
+class _CompressionPageState extends State<CompressionPage> {
+  final ImagePicker _picker = ImagePicker();
+
+  XFile? _selectedImage;
+  Uint8List? _originalBytes;
+  int _originalFileSize = 0;
+  double _quality = 70;
+
+  Future<void> _pickImage() async {
+    try {
+      final XFile? file = await _picker.pickImage(
+        source: ImageSource.gallery,
+      );
+
+      if (file == null) {
+        return;
+      }
+
+      final bytes = await file.readAsBytes();
+
+      if (!mounted) return;
+
+      setState(() {
+        _selectedImage = file;
+        _originalBytes = bytes;
+        _originalFileSize = bytes.length;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('画像の選択に失敗しました: '),
+        ),
+      );
+    }
+  }
+
+  String _formatFileSize(int bytes) {
+    if (bytes < 1024) {
+      return ' B';
+    }
+    if (bytes < 1024 * 1024) {
+      return ' KB';
+    }
+    return ' MB';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('画像圧縮'),
+        centerTitle: true,
+      ),
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                '写真を軽くして保存できます',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              const SizedBox(height: 24),
+              Expanded(
+                child: Container(
+                  decoration: BoxDecoration(
+                    border: Border.all(color: Colors.grey.shade300),
+                    borderRadius: BorderRadius.circular(16),
+                    color: Colors.grey.shade50,
+                  ),
+                  child: _originalBytes == null
+                      ? const Center(
+                          child: Padding(
+                            padding: EdgeInsets.all(24),
+                            child: Text(
+                              'ここに選択した画像のプレビューを表示します',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(fontSize: 16),
+                            ),
+                          ),
+                        )
+                      : ClipRRect(
+                          borderRadius: BorderRadius.circular(16),
+                          child: Image.memory(
+                            _originalBytes!,
+                            fit: BoxFit.contain,
+                          ),
+                        ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                '元のサイズ: ',
+                style: const TextStyle(fontSize: 16),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                '圧縮レベル: %',
+                style: const TextStyle(fontSize: 16),
+              ),
+              Slider(
+                value: _quality,
+                min: 10,
+                max: 100,
+                divisions: 9,
+                label: _quality.round().toString(),
+                onChanged: (value) {
+                  setState(() {
+                    _quality = value;
+                  });
+                },
+              ),
+              const SizedBox(height: 8),
+              ElevatedButton(
+                onPressed: _pickImage,
+                style: ElevatedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                ),
+                child: const Text('画像を選ぶ'),
+              ),
+              const SizedBox(height: 12),
+              ElevatedButton(
+                onPressed: _originalBytes == null ? null : () {},
+                style: ElevatedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                ),
+                child: const Text('圧縮する'),
+              ),
+              const SizedBox(height: 12),
+              OutlinedButton(
+                onPressed: null,
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                ),
+                child: const Text('保存する'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
